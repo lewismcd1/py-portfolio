@@ -1,108 +1,131 @@
-import reflex as rx
-import re
-from reflex.style import set_color_mode, color_mode
-import smtplib
+import asyncio
+import logging
 import os
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
+import re
+import smtplib
+import ssl
+import time
+from collections import deque
+from datetime import date
+from email.message import EmailMessage
+
+import certifi
+import reflex as rx
 from dotenv import load_dotenv
+from reflex.style import resolved_color_mode, set_color_mode
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
+
+# Contact form limits, enforced on the server as well as in the browser.
+MAX_NAME = 100
+MAX_EMAIL = 254
+MIN_MESSAGE = 10
+MAX_MESSAGE = 5000
+SEND_COOLDOWN = 60  # seconds between messages from one browser session
+MAX_SENDS_PER_HOUR = 20  # across all visitors, to protect the inbox
+
+EMAIL_PATTERN = re.compile(r"[^@\s<>()\[\],;:\\\"]+@[^@\s<>()\[\],;:\\\"]+\.[A-Za-z0-9-]{2,}")
+
+_recent_sends: deque = deque()
+
+
+def claim_send_slot() -> bool:
+    """Count a send towards the hourly limit; False if the limit is reached."""
+    now = time.time()
+    while _recent_sends and now - _recent_sends[0] > 3600:
+        _recent_sends.popleft()
+    if len(_recent_sends) >= MAX_SENDS_PER_HOUR:
+        return False
+    _recent_sends.append(now)
+    return True
+
+
+def send_contact_email(name: str, email: str, message: str) -> None:
+    """Send a contact form message using Gmail SMTP. Raises if it can't be sent."""
+    sender = os.environ["GMAIL_ADDRESS"]
+    msg = EmailMessage()
+    msg["From"] = sender
+    msg["To"] = os.environ["RECEIVER_EMAIL"]
+    msg["Reply-To"] = email
+    msg["Subject"] = f"New Contact Form Submission from {name}"
+    # Plain text, so visitors can't put links or markup into the email.
+    msg.set_content(f"Name: {name}\nEmail: {email}\n\n{message}\n")
+
+    with smtplib.SMTP("smtp.gmail.com", 587, timeout=15) as server:
+        # The default context checks Gmail's certificate before the password is sent.
+        server.starttls(context=ssl.create_default_context(cafile=certifi.where()))
+        server.login(sender, os.environ["GMAIL_APP_PASSWORD"])
+        server.send_message(msg)
+
+
 class State(rx.State):
-    name: str = ""
-    email: str = ""
-    message: str = ""
     status: str = ""
-    is_dark_mode: bool = True
+    sent: bool = False
+    sending: bool = False
+    _last_sent: float = 0.0
 
     @rx.event
-    def set_name(self, value: str):
-        self.name = value
-
-    @rx.event
-    def set_email(self, value: str):
-        self.email = value
-
-    @rx.event
-    def set_message(self, value: str):
-        self.message = value
-
-    def toggle_theme(self):
-        """Toggle between light and dark themes."""
-        self.is_dark_mode = not self.is_dark_mode
-
     def on_mount(self):
         self.status = ""
-        self.reset_form()
+        self.sent = False
+        self.sending = False
 
-    def send_email(self):
-        """Send an email using Gmail SMTP."""
-        try:
-            load_dotenv(override=True)
-            # Get credentials from environment variables
-            smtp_password = os.getenv("GMAIL_APP_PASSWORD")
-            sender_email = os.getenv("GMAIL_ADDRESS")
-            receiver_email = os.getenv("RECEIVER_EMAIL")
+    @rx.event
+    async def handle_submit(self, form_data: dict):
+        """Validate the contact form and send it."""
+        # Collapse whitespace so a name can't add extra email headers.
+        name = " ".join(str(form_data.get("name", "")).split())
+        email = str(form_data.get("email", "")).strip()
+        message = str(form_data.get("message", "")).strip()
 
-            if not all([smtp_password, sender_email, receiver_email]):
-                self.status = "Missing server email configuration, could not submit your message."
-                return
+        # Hidden field: people never see it, but bots tend to fill it in.
+        if form_data.get("website"):
+            self.sent = True
+            return
 
-            # Create the email message
-            msg = MIMEMultipart()
-            msg['From'] = sender_email
-            msg['To'] = receiver_email
-            msg['Subject'] = f"New Contact Form Submission from {self.name}"
-
-            body = f"""
-            <b>Name:</b> {self.name}<br>
-            <b>Email:</b> {self.email}<br>
-            <b>Message:</b> {self.message}
-            """
-            msg.attach(MIMEText(body, 'html'))
-
-            # Connect to Gmail SMTP server
-            with smtplib.SMTP('smtp.gmail.com', 587) as server:
-                server.starttls()
-                server.login(sender_email, smtp_password)
-                server.send_message(msg)
-            
-            self.status = "Your message has been sent successfully!"
-            self.reset_form()
-        except Exception as e:
-            self.status = f"Failed to send your message: {str(e)}"
-            self.reset_form()
-    
-    def reset_form(self):
-        """Reset the form fields and status."""
-        self.name = ""
-        self.email = ""
-        self.message = ""
-
-    def handle_submit(self):
-        """Handle form submission with basic validation."""
-
-        if not self.name or not self.email or not self.message:
+        if not name or not email or not message:
             self.status = "All fields are required!"
             return
-        
-        # Simple email validation
-        email_regex = r"[^@]+@[^@]+\.[^@]+"
-        if not re.match(email_regex, self.email):
+        if len(name) > MAX_NAME or len(email) > MAX_EMAIL or len(message) > MAX_MESSAGE:
+            self.status = "Your message is too long! Please shorten it."
+            return
+        if not EMAIL_PATTERN.fullmatch(email):
             self.status = "Please enter a valid email address!"
             return
-        
-        # Simple message validation (e.g., too short or generic)
-        if len(self.message) < 10:
+        if len(message) < MIN_MESSAGE:
             self.status = "Your message is too short! Please provide more details."
             return
-        
-        self.send_email()
-    
-    def scroll_to_top(self):
-        """Scroll to the top of the page."""
-        return rx.call_script("window.scrollTo({top: 0, behavior: 'smooth'})")
+        if time.time() - self._last_sent < SEND_COOLDOWN:
+            self.status = "Please wait a minute before sending another message."
+            return
+        if not all(os.getenv(k) for k in ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "RECEIVER_EMAIL")):
+            logger.error("Contact form: email settings are missing")
+            self.status = "Sorry, the contact form is unavailable. Please reach me on LinkedIn."
+            return
+        if not claim_send_slot():
+            self.status = "Too many messages right now. Please try again later."
+            return
+
+        self.status = ""
+        self.sending = True
+        yield
+        try:
+            # In a thread, so a slow mail server doesn't freeze the site for others.
+            await asyncio.to_thread(send_contact_email, name, email, message)
+            self._last_sent = time.time()
+            self.sent = True
+        except Exception:
+            # Details go to the server log, not to the visitor.
+            logger.exception("Contact form: sending failed")
+            self.status = "Sorry, your message couldn't be sent. Please try again later."
+        finally:
+            self.sending = False
+
+
+# Terminal green, darkened in light mode so it is readable on white
+GREEN = rx.color_mode_cond(light="#15803d", dark="rgba(0, 255, 0, 0.8)")
 
 hover_animation: dict = {
     "transition": "transform 0.3s ease",
@@ -158,7 +181,7 @@ css: dict = {
         "property": {
             "width":"100%",
             "minHeight":"84vh",
-            "padding":"15rem 0rem",
+            "padding":["7rem 1rem 3rem", "7rem 1rem 3rem", "9rem 1rem 4rem", "9rem 1rem 4rem", "9rem 1rem 4rem"],
             "align_items": "center",
             "justify_content":"start",
         }
@@ -202,27 +225,28 @@ def brand_icon(name: str) -> rx.Component:
 def dark_mode_toggle() -> rx.Component:
     return rx.segmented_control.root(
         rx.segmented_control.item(
-            rx.icon(tag="sun", size=15),
+            rx.icon(tag="sun", size=15, custom_attrs={"aria-label": "Light mode"}),
             value="light",
         ),
         rx.segmented_control.item(
-            rx.icon(tag="moon", size=15),
+            rx.icon(tag="moon", size=15, custom_attrs={"aria-label": "Dark mode"}),
             value="dark",
         ),
         on_change=set_color_mode,
         variant="classic",
         radius="large",
         spacing="2",
-        value=color_mode,
+        value=resolved_color_mode,
     )
 
 def scroll_to_top_component() -> rx.Component:
     return rx.box(
         rx.button(
             "↑", 
-            on_click=State.scroll_to_top,
+            on_click=rx.call_script("window.scrollTo({top: 0, behavior: 'smooth'})"),
+            custom_attrs={"aria-label": "Scroll to top"},
             position="fixed",
-            bottom="2rem",
+            bottom="4rem",  # clears the "Built with Reflex" badge
             right="2rem",
             padding="0.5rem",
             font_size="1.5rem",
@@ -275,6 +299,8 @@ class Main:
             ),
             rx.heading(
                 "👋🏻",
+                as_="span",
+                custom_attrs={"aria-hidden": "true"},
                 font_size="2rem",
                 font_weight="900",
                 vertical_align="middle",
@@ -286,8 +312,7 @@ class Main:
 
         # Badges Section
         titles = ["Cloud Security Engineer", "Security Engineer", "Systems Admin"]
-        self.badge_stack_max = rx.hstack(*[self.create_badge(title) for title in titles], spacing="3")
-        self.badge_stack_min = rx.hstack(*[self.create_badge(title) for title in titles], spacing="1")
+        self.badges = rx.hstack(*[self.create_badge(title) for title in titles], spacing="2", wrap="wrap", justify="center")
 
         # Sections
         self.crumbs = self.create_custom_breadcrumb()
@@ -314,54 +339,56 @@ class Main:
         ]
         skill_items = [
             rx.vstack(
-                rx.text(skill["icon"], font_size="36px", dark={"color": "rgba(255,255,255,0.7)"}),
-                rx.text(skill["name"], font_size="14px", dark={"color": "rgba(255,255,255,0.7)"}, text_align="center"),
+                rx.text(skill["icon"], font_size="36px"),
+                rx.text(skill["name"], font_size="14px", text_align="center"),
                 spacing="2",
                 align_items="center"
             )
             for skill in skills
         ]
-        return rx.hstack(*skill_items, spacing="4", justify_content="center", align_items="center")
+        return rx.hstack(*skill_items, spacing="4", justify_content="center", align_items="center", wrap="wrap")
 
     def create_contact_form(self) -> rx.Component:
-        return rx.box(
+        def field(label: str, control: rx.Component) -> rx.Component:
+            return rx.el.label(rx.text(label, size="2", margin_bottom="0.25rem"), control, width="100%")
+
+        form = rx.form(
             rx.vstack(
+                field("Name", rx.input(name="name", required=True, max_length=MAX_NAME, auto_complete="name", width="100%")),
+                field("Email", rx.input(name="email", type="email", required=True, max_length=MAX_EMAIL, auto_complete="email", width="100%")),
+                field("Message", rx.text_area(name="message", required=True, max_length=MAX_MESSAGE, rows="5", width="100%")),
+                # Spam trap, hidden from people and screen readers
+                rx.el.div(
+                    rx.el.input(name="website", tab_index=-1, auto_complete="off"),
+                    custom_attrs={"aria-hidden": "true"},
+                    style={"display": "none"},
+                ),
+                rx.button("Send", type="submit", loading=State.sending, color_scheme="blue", width="100%"),
+                rx.text(State.status, color_scheme="red", role="alert", min_height="1.5rem"),
+                spacing="3",
+                width="100%",
+            ),
+            on_submit=State.handle_submit,
+            width="100%",
+        )
+        return rx.vstack(
             rx.heading(
                 "Contact",
+                as_="h2",
                 font_size=["1.5rem", "2rem", "2rem"],
                 font_weight="600",
                 font_family="monospace",
-                color="rgba(0, 255, 0, 0.8)",
-                margin_bottom="0.5rem",
-                text_align="center",
+                color=GREEN,
             ),
-            rx.input(placeholder="Name", value=State.name, on_change=State.set_name, width=["90%", "80%", "80%"], spacing="2"),
-            rx.input(placeholder="Email", type="email", value=State.email, on_change=State.set_email, width=["90%", "80%", "80%"], spacing="2"),
-            rx.text_area(placeholder="Message", value=State.message, on_change=State.set_message, width=["90%", "80%", "80%"], spacing="2"),
-            rx.button("Send", on_click=State.handle_submit, color_scheme="blue", width=["90%", "80%", "80%"], spacing="2"),
             rx.cond(
-                State.status.contains("successfully"),
-                rx.text(
-                State.status,
-                color="green",
-                margin_top="1rem",
-                ),
-                rx.text(
-                State.status,
-                color="red",
-                margin_top="1rem",
-                )
+                State.sent,
+                rx.text("Thanks! Your message has been sent.", color_scheme="green", role="status"),
+                form,
             ),
-                align_items="center",
-                justify_content="center",
-            ),
-            spacing="6",
             align_items="center",
-            justify_content="center",
-            padding="5",
-            margin_top="20rem",
+            margin_top="6rem",
             width="100%",
-            max_width="600px",
+            max_width="480px",
         )
 
     def create_whoami_section(self) -> rx.Component:
@@ -370,6 +397,7 @@ class Main:
                 rx.hstack(
                     rx.heading(
                         "whoami",
+                        as_="h2",
                         font_size="2rem",
                         font_weight="700",
                         font_family="monospace",
@@ -397,17 +425,17 @@ class Main:
                 "I work with various cloud platforms to design, implement, and manage security measures "
                 "that ensure the confidentiality, integrity, and availability of various environments.",
                 font_size="1rem",
-                dark={"color": "rgba(255, 255, 255, 0.7)"},
                 line_height="1.5",
                 spacing="3",
                 text_align="center",
-                width="80%",
+                width=["100%", "90%", "80%"],
+                max_width="800px",
             ),
             spacing="6",
             align_items="center",
             justify_content="center",
             padding="6",
-            margin_top="20rem",
+            margin_top="6rem",
         )
 
     def create_custom_breadcrumb(self) -> rx.Component:
@@ -422,17 +450,17 @@ class Main:
                 rx.link(
                     rx.vstack(
                         brand_icon(icon_name),
-                        rx.text(title, font_size="12px", dark={"color": "rgba(255,255,255,0)"}, text_align="center"),
+                        rx.text(title, font_size="12px", text_align="center"),
                         spacing="2",
                         align_items="center"
                     ),
                     href=url,
-                    target="_blank",
+                    is_external=True,
                     style={"textDecoration": "none"},
                 )
             )
             if i < len(data) - 1:
-                breadcrumb_items.append(rx.text("", margin="0 8px", dark={"color": "rgba(255,255,255,0)"}))
+                breadcrumb_items.append(rx.text("", margin="0 8px"))
 
         return rx.hstack(
             *breadcrumb_items,
@@ -446,30 +474,37 @@ class Main:
             {
                 "title": "AWS Security Architecture",
                 "description": "Implemented a multi-layer security architecture for a large-scale AWS deployment.",
-                "image": "https://media.licdn.com/dms/image/D4D12AQG49qCkkRk6aw/article-cover_image-shrink_720_1280/0/1691813758023?e=2147483647&v=beta&t=P-f10sxwCtfIc0lWnyFTf9z_7Z14jtsT8K2XcXx1DxQ",  # Replace with actual image URL
+                "icon": "shield-check",
             },
             {
                 "title": "Automated Firewall Policy Checks",
-                "description": "Developed automated security compliance checks using ServiceNow API, Lambda and various other aws services.",
-                "image": "https://www.eqs.com/assets/2021/03/EQS-Blog_Compliance-Management.jpg",  # Replace with actual image URL
+                "description": "Developed automated security compliance checks using ServiceNow API, Lambda and various other AWS services.",
+                "icon": "clipboard-check",
             },
             {
-                "title": "Cyberark PAM Implementation",
+                "title": "CyberArk PAM Implementation",
                 "description": "Designed and deployed a secure CyberArk PAM environment. This was fully automated within AWS.",
-                "image": "https://mms.businesswire.com/media/20241113416461/en/1950794/23/CyberArk_Logo_November_2023.jpg",  # Replace with actual image URL
+                "icon": "key-round",
             },
         ]
 
         project_cards = [
             rx.box(
-                rx.image(src=project["image"], alt=project["title"], width="100%", height="auto", style=hover_animation),
+                rx.center(
+                    rx.icon(tag=project["icon"], size=48, color=GREEN),
+                    height="120px",
+                    background=rx.color("gray", 3),
+                ),
                 rx.box(
-                    rx.heading(project["title"], size="5"),
+                    rx.heading(project["title"], as_="h3", size="5", margin_bottom="0.5rem"),
                     rx.text(project["description"]),
                     padding="1rem",
                 ),
                 width="300px",
-                margin="1rem",
+                max_width="100%",
+                background=rx.color("gray", 2),
+                border=f"1px solid {rx.color('gray', 5)}",
+                style=hover_animation,
                 box_shadow="0 4px 8px rgba(0, 0, 0, 0.2)",
                 border_radius="10px",
                 overflow="hidden",
@@ -480,97 +515,80 @@ class Main:
         return rx.box(
             rx.heading(
                 "Certifications",
+                as_="h2",
                 font_size="2rem",
                 font_weight="600",
                 font_family="monospace",
-                color="rgba(0, 255, 0, 0.8)",
+                color=GREEN,
                 margin_bottom="0.5rem",
                 text_align="center",
             ),
             rx.vstack(
                 rx.hstack(
-                    rx.icon(tag="shield", box_size="24px", color="rgba(0, 255, 0, 0.8)"),
+                    rx.icon(tag="shield", box_size="24px", color=GREEN),
                     rx.text("AWS Certified Security – Specialty (valid until 2028)"),
                     spacing="2",
                     align_items="center",
                 ),
                 rx.hstack(
-                    rx.icon(tag="cloud", box_size="24px", color="rgba(0, 255, 0, 0.8)"),
-                    rx.text("AWS SysOps Administrator Associate (To be renewed)"),
+                    rx.icon(tag="cloud", box_size="24px", color=GREEN),
+                    rx.text("AWS SysOps Administrator Associate (previously held)"),
                     spacing="2",
                     align_items="center",
                 ),
                 rx.hstack(
-                    rx.icon(tag="award", box_size="24px", color="rgba(0, 255, 0, 0.8)"),
-                    rx.text("CCNA Routing & Switching (To be renewed)"),
+                    rx.icon(tag="award", box_size="24px", color=GREEN),
+                    rx.text("CCNA Routing & Switching (previously held)"),
                     spacing="2",
                     align_items="center",
                 ),
                 align_items="center",
                 justify_content="center",
                 spacing="2",
-                dark={"color": "rgba(255, 255, 255, 0.7)"},
                 margin_top="2rem",
                 margin_bottom="4rem",
             ),
             rx.heading(
                 "Projects",
+                as_="h2",
                 font_size="2rem",
                 font_weight="600",
                 font_family="monospace",
-                color="rgba(0, 255, 0, 0.8)",
+                color=GREEN,
                 margin_top="1rem",
-                margin_bottom="0.5rem",
+                margin_bottom="1.5rem",
                 text_align="center",
             ),
             rx.hstack(
                 *project_cards,
-                spacing="2",
+                spacing="5",
                 justify_content="center",
-                align_items="center",
+                align_items="stretch",
                 wrap="wrap",
             ),
             spacing="6",
             align_items="center",
             justify_content="center",
             padding="6",
-            margin_top="20rem",
+            margin_top="6rem",
         )
 
-    def compile_desktop_component(self):
-        return rx.tablet_and_desktop(
-            rx.vstack(
-                self.name,
-                self.badge_stack_max,
-                self.crumbs,
-                self.whoami,
-                self.skills_section,
-                self.cloud_security_section,
-                self.contact,
-                self.scroll_to_top_button,
-                style=css.get("main").get("property"),
-                spacing="7",
-                flex="1",
-            )
+    def compile_component(self):
+        return rx.vstack(
+            self.name,
+            self.badges,
+            self.crumbs,
+            self.whoami,
+            self.skills_section,
+            self.cloud_security_section,
+            self.contact,
+            self.scroll_to_top_button,
+            style=css.get("main").get("property"),
+            spacing="6",
         )
-    
-    def compile_mobile_component(self):
-        return rx.mobile_only(
-            rx.vstack(
-                self.name,
-                self.badge_stack_min,
-                self.crumbs,
-                self.whoami,
-                self.skills_section,
-                self.cloud_security_section,
-                self.contact,
-                self.scroll_to_top_button,
-                style=css.get("main").get("property"),
-            )
-        )
-    
+
     def build(self):
-        self.box.children = [self.compile_desktop_component(), self.compile_mobile_component()]
+        self.box.children = [self.compile_component()]
         return self.box
 
 # footer class
@@ -582,7 +600,7 @@ class Footer:
         )
         self.footer.children.append(
             rx.text(
-                "Copyright 2025 Lewis McDonald",
+                f"Copyright {date.today().year} Lewis McDonald",
                 font_size="10px",
                 font_weight="semibold",
             )
@@ -592,7 +610,12 @@ class Footer:
         return self.footer
 
 
-@rx.page(route="/", on_load=State.on_mount, title="Lewis McDonald")
+@rx.page(
+    route="/",
+    on_load=State.on_mount,
+    title="Lewis McDonald | Cloud Security Engineer",
+    description="Lewis McDonald is a Cloud Security Engineer specialising in securing and automating AWS and Azure infrastructure.",
+)
 def landing() -> rx.Component:
     header: object = Header().build()
     main: object = Main().build()
@@ -602,19 +625,7 @@ def landing() -> rx.Component:
         header,
         main,
         footer,
-        # Styles
-        #background
-        light={
-            "background": "radial-gradient(circle, rgba(0,0,0,0.35) 1px, transparent 1px)",
-            "background_size":"25px 25px",
-            "animation": "dots 4s linear infinite alternate-reverse both",
-        },
-        dark={
-            "background": "radial-gradient(circle, rgba(255,255,255,0.09) 1px, transparent 1px)",
-            "background_size": "25px 25px",
-            "animation": "dots 4s linear infinite alternate-reverse both",
-        }, 
         style=dots,
     )
 
-app = rx.App(style=css.get("app"))
+app = rx.App(style=css.get("app"), stylesheets=["/styles.css"], html_lang="en")

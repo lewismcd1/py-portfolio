@@ -1,0 +1,7 @@
+/* Turn off animations for visitors who ask their device to reduce motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

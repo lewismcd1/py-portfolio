@@ -1,0 +1,12 @@
+.states
+*.db
+*.py[cod]
+.web
+__pycache__/
+assets/external/
+.DS_Store
+backend.zip
+frontend.zip
+backend/*
+.venv
+.env
