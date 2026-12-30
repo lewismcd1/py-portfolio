@@ -180,10 +180,7 @@ css: dict = {
     "main":{
         "property": {
             "width":"100%",
-            "minHeight":"84vh",
-            "padding":["7rem 1rem 3rem", "7rem 1rem 3rem", "9rem 1rem 4rem", "9rem 1rem 4rem", "9rem 1rem 4rem"],
             "align_items": "center",
-            "justify_content":"start",
         }
     },
     "footer":{
@@ -260,6 +257,42 @@ def scroll_to_top_component() -> rx.Component:
         )
     )
 
+# Sections of the page, in order: (element id, side nav label)
+SECTIONS = [
+    ("home", "home"),
+    ("whoami", "whoami"),
+    ("lead", "lead"),
+    ("certs", "certs"),
+    ("projects", "projects"),
+    ("contact", "contact"),
+]
+
+
+def page_section(section_id: str, *children) -> rx.Component:
+    """A section that fills the screen. Styled in assets/styles.css."""
+    return rx.el.section(
+        rx.vstack(*children, spacing="6", align_items="center", width="100%"),
+        id=section_id,
+        class_name="page-section",
+    )
+
+
+def side_nav() -> rx.Component:
+    """Fixed side nav. assets/nav.js highlights the section on screen."""
+    return rx.el.nav(
+        *[
+            rx.el.a(
+                rx.el.span(class_name="side-nav-dot", custom_attrs={"aria-hidden": "true"}),
+                rx.el.span(label, class_name="side-nav-label"),
+                href=f"#{section_id}",
+            )
+            for section_id, label in SECTIONS
+        ],
+        class_name="side-nav",
+        custom_attrs={"aria-label": "Page sections"},
+    )
+
+
 # header class
 class Header:
     def __init__(self) -> None:
@@ -320,7 +353,8 @@ class Main:
         self.skills_section = self.create_skills_section()
         self.leadership_section = self.create_leadership_section()
         self.contact: rx.Component = self.create_contact_form()
-        self.cloud_security_section = self.create_cloud_security_section()
+        self.certifications_section = self.create_certifications_section()
+        self.projects_section = self.create_projects_section()
 
         self.scroll_to_top_button = scroll_to_top_component()
     
@@ -422,7 +456,6 @@ class Main:
             ),
             spacing="5",
             align_items="center",
-            margin_top="6rem",
             width="100%",
         )
 
@@ -464,7 +497,6 @@ class Main:
                 form,
             ),
             align_items="center",
-            margin_top="6rem",
             width="100%",
             max_width="480px",
         )
@@ -514,7 +546,6 @@ class Main:
             align_items="center",
             justify_content="center",
             padding="6",
-            margin_top="6rem",
         )
 
     def create_custom_breadcrumb(self) -> rx.Component:
@@ -548,7 +579,45 @@ class Main:
             spacing="2",
         )
     
-    def create_cloud_security_section(self) -> rx.Component:
+    def create_certifications_section(self) -> rx.Component:
+        return rx.box(
+            rx.heading(
+                "Certifications",
+                as_="h2",
+                font_size="2rem",
+                font_weight="600",
+                font_family="monospace",
+                color=GREEN,
+                margin_bottom="0.5rem",
+                text_align="center",
+            ),
+            rx.vstack(
+                rx.hstack(
+                    rx.icon(tag="shield", box_size="24px", color=GREEN),
+                    rx.text("AWS Certified Security – Specialty (valid until 2028)"),
+                    spacing="2",
+                    align_items="center",
+                ),
+                rx.hstack(
+                    rx.icon(tag="cloud", box_size="24px", color=GREEN),
+                    rx.text("AWS SysOps Administrator Associate (previously held)"),
+                    spacing="2",
+                    align_items="center",
+                ),
+                rx.hstack(
+                    rx.icon(tag="award", box_size="24px", color=GREEN),
+                    rx.text("CCNA Routing & Switching (previously held)"),
+                    spacing="2",
+                    align_items="center",
+                ),
+                align_items="center",
+                justify_content="center",
+                spacing="2",
+                margin_top="2rem",
+            ),
+        )
+
+    def create_projects_section(self) -> rx.Component:
         projects = [
             {
                 "title": "AWS Security Architecture",
@@ -593,48 +662,12 @@ class Main:
 
         return rx.box(
             rx.heading(
-                "Certifications",
-                as_="h2",
-                font_size="2rem",
-                font_weight="600",
-                font_family="monospace",
-                color=GREEN,
-                margin_bottom="0.5rem",
-                text_align="center",
-            ),
-            rx.vstack(
-                rx.hstack(
-                    rx.icon(tag="shield", box_size="24px", color=GREEN),
-                    rx.text("AWS Certified Security – Specialty (valid until 2028)"),
-                    spacing="2",
-                    align_items="center",
-                ),
-                rx.hstack(
-                    rx.icon(tag="cloud", box_size="24px", color=GREEN),
-                    rx.text("AWS SysOps Administrator Associate (previously held)"),
-                    spacing="2",
-                    align_items="center",
-                ),
-                rx.hstack(
-                    rx.icon(tag="award", box_size="24px", color=GREEN),
-                    rx.text("CCNA Routing & Switching (previously held)"),
-                    spacing="2",
-                    align_items="center",
-                ),
-                align_items="center",
-                justify_content="center",
-                spacing="2",
-                margin_top="2rem",
-                margin_bottom="4rem",
-            ),
-            rx.heading(
                 "Projects",
                 as_="h2",
                 font_size="2rem",
                 font_weight="600",
                 font_family="monospace",
                 color=GREEN,
-                margin_top="1rem",
                 margin_bottom="1.5rem",
                 text_align="center",
             ),
@@ -649,22 +682,19 @@ class Main:
             align_items="center",
             justify_content="center",
             padding="6",
-            margin_top="6rem",
         )
 
     def compile_component(self):
         return rx.vstack(
-            self.name,
-            self.badges,
-            self.crumbs,
-            self.whoami,
-            self.skills_section,
-            self.leadership_section,
-            self.cloud_security_section,
-            self.contact,
+            page_section("home", self.name, self.badges, self.crumbs),
+            page_section("whoami", self.whoami, self.skills_section),
+            page_section("lead", self.leadership_section),
+            page_section("certs", self.certifications_section),
+            page_section("projects", self.projects_section),
+            page_section("contact", self.contact),
             self.scroll_to_top_button,
             style=css.get("main").get("property"),
-            spacing="6",
+            spacing="0",
         )
 
     def build(self):
@@ -702,9 +732,12 @@ def landing() -> rx.Component:
     footer: object = Footer().build()
     return rx.vstack(
         # Components
+        side_nav(),
         header,
         main,
         footer,
+        rx.script(src="/nav.js"),
+        spacing="0",
         style=dots,
     )
 

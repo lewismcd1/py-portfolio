@@ -1,3 +1,153 @@
+/* Full-screen sections */
+.page-section {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 4.5rem 1.75rem;
+}
+
+/* Three cards wide at most, which keeps content clear of the side nav */
+.page-section > * {
+  max-width: 960px;
+}
+
+.page-section > * > * {
+  max-width: 100%;
+}
+
+/* The header and footer share a screen with the first and last sections */
+#home {
+  min-height: calc(100vh - 50px - 0.5rem);
+  min-height: calc(100svh - 50px - 0.5rem);
+}
+
+#contact {
+  min-height: calc(100vh - 50px);
+  min-height: calc(100svh - 50px);
+}
+
+/* Side nav: dots on small screens, dots and labels on wide ones */
+.side-nav {
+  --nav-green: #15803d;
+  --nav-idle: rgba(0, 0, 0, 0.6);
+  position: fixed;
+  top: 50%;
+  left: 0;
+  z-index: 1001;
+  display: flex;
+  flex-direction: column;
+  transform: translateY(-50%);
+  font-family: monospace;
+  font-size: 0.9rem;
+}
+
+.dark .side-nav {
+  --nav-green: rgb(0, 255, 0);
+  --nav-idle: rgba(255, 255, 255, 0.6);
+}
+
+.side-nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 1.5rem;
+  height: 2.25rem;
+  padding-left: 0.5rem;
+  color: var(--nav-idle);
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.side-nav a:hover,
+.side-nav a:focus-visible,
+.side-nav a[aria-current="true"] {
+  color: var(--nav-green);
+}
+
+.side-nav a:focus-visible {
+  outline: 2px solid var(--nav-green);
+  outline-offset: -2px;
+}
+
+.side-nav-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.side-nav a[aria-current="true"] .side-nav-dot {
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+/* Small screens: the label pops out on hover or keyboard focus */
+.side-nav-label {
+  position: absolute;
+  left: 1.5rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 5px;
+  background: black;
+  color: rgb(0, 255, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.side-nav a:focus-visible .side-nav-label {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .side-nav a:hover .side-nav-label {
+    opacity: 1;
+  }
+}
+
+@media (min-width: 1280px) {
+  .side-nav {
+    left: 1rem;
+  }
+
+  .side-nav-label {
+    position: static;
+    padding: 0 0 0 0.6rem;
+    background: none;
+    color: inherit;
+    opacity: 1;
+  }
+
+  .side-nav a[aria-current="true"] .side-nav-label::before {
+    content: "> ";
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* Settle on a section after scrolling, only where a section fits the screen */
+@media (min-width: 1024px) and (min-height: 760px) and (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-snap-type: y proximity;
+  }
+
+  .page-section {
+    scroll-snap-align: start;
+  }
+
+  #home {
+    scroll-margin-top: calc(50px + 0.5rem);
+  }
+}
+
 /* Turn off animations for visitors who ask their device to reduce motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
