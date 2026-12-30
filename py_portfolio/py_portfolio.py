@@ -311,13 +311,14 @@ class Main:
         )
 
         # Badges Section
-        titles = ["Cloud Security Engineer", "Security Engineer", "Systems Admin"]
+        titles = ["Lead Security Engineer", "Cloud Security", "Security Automation"]
         self.badges = rx.hstack(*[self.create_badge(title) for title in titles], spacing="2", wrap="wrap", justify="center")
 
         # Sections
         self.crumbs = self.create_custom_breadcrumb()
         self.whoami = self.create_whoami_section()
         self.skills_section = self.create_skills_section()
+        self.leadership_section = self.create_leadership_section()
         self.contact: rx.Component = self.create_contact_form()
         self.cloud_security_section = self.create_cloud_security_section()
 
@@ -347,6 +348,83 @@ class Main:
             for skill in skills
         ]
         return rx.hstack(*skill_items, spacing="4", justify_content="center", align_items="center", wrap="wrap")
+
+    def create_leadership_section(self) -> rx.Component:
+        areas = [
+            {
+                "title": "Vulnerability Management",
+                "description": "Made major improvements to how vulnerabilities are managed across the programme.",
+                "icon": "bug",
+            },
+            {
+                "title": "Application Security",
+                "description": "Introduced static and dynamic application security testing (SAST and DAST).",
+                "icon": "code",
+            },
+            {
+                "title": "Security Operations",
+                "description": "Improved SecOps processes and automated more of the work.",
+                "icon": "workflow",
+            },
+            {
+                "title": "Threat Intelligence",
+                "description": "Strengthened the programme's threat intelligence capability.",
+                "icon": "radar",
+            },
+            {
+                "title": "Cloud Security",
+                "description": "Designing, building and automating security controls in AWS and Azure.",
+                "icon": "cloud",
+            },
+        ]
+        area_cards = [
+            rx.vstack(
+                rx.hstack(
+                    rx.icon(tag=area["icon"], size=22, color=GREEN, flex_shrink="0"),
+                    rx.heading(area["title"], as_="h3", size="4"),
+                    spacing="2",
+                    align_items="center",
+                ),
+                rx.text(area["description"], size="3"),
+                spacing="2",
+                width="300px",
+                max_width="100%",
+                padding="1rem",
+                background=rx.color("gray", 2),
+                border=f"1px solid {rx.color('gray', 5)}",
+                border_radius="10px",
+            )
+            for area in areas
+        ]
+        return rx.vstack(
+            rx.heading(
+                "What I Lead",
+                as_="h2",
+                font_size="2rem",
+                font_weight="600",
+                font_family="monospace",
+                color=GREEN,
+                text_align="center",
+            ),
+            rx.text(
+                "I set the roadmap, tooling, standards and reporting for the security engineering "
+                "programme, and I manage one engineer.",
+                line_height="1.5",
+                text_align="center",
+                max_width="640px",
+            ),
+            rx.hstack(
+                *area_cards,
+                spacing="5",
+                justify_content="center",
+                align_items="stretch",
+                wrap="wrap",
+            ),
+            spacing="5",
+            align_items="center",
+            margin_top="6rem",
+            width="100%",
+        )
 
     def create_contact_form(self) -> rx.Component:
         def field(label: str, control: rx.Component) -> rx.Component:
@@ -421,9 +499,10 @@ class Main:
                 height="4rem",
             ),
             rx.text(
-                "I am a Cloud Security Engineer specialising in securing and automating infrastructure. "
-                "I work with various cloud platforms to design, implement, and manage security measures "
-                "that ensure the confidentiality, integrity, and availability of various environments.",
+                "I'm a Lead Security Engineer and I own the security engineering programme, "
+                "from setting its direction to seeing the work delivered. My background is hands-on "
+                "security: designing, building and automating the controls that protect "
+                "systems, applications and data.",
                 font_size="1rem",
                 line_height="1.5",
                 spacing="3",
@@ -580,6 +659,7 @@ class Main:
             self.crumbs,
             self.whoami,
             self.skills_section,
+            self.leadership_section,
             self.cloud_security_section,
             self.contact,
             self.scroll_to_top_button,
@@ -613,8 +693,8 @@ class Footer:
 @rx.page(
     route="/",
     on_load=State.on_mount,
-    title="Lewis McDonald | Cloud Security Engineer",
-    description="Lewis McDonald is a Cloud Security Engineer specialising in securing and automating AWS and Azure infrastructure.",
+    title="Lewis McDonald | Lead Security Engineer",
+    description="Lewis McDonald is a Lead Security Engineer who owns a security engineering programme, with a background in AWS and Azure cloud security and automation.",
 )
 def landing() -> rx.Component:
     header: object = Header().build()
