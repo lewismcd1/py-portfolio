@@ -129,7 +129,7 @@ def scroll_to_top_component() -> rx.Component:
             class_name="to-top",  # handled in assets/nav.js
             custom_attrs={"aria-label": "Scroll to top"},
             position="fixed",
-            bottom="4rem",  # clears the "Built with Reflex" badge
+            bottom="2rem",
             right="2rem",
             padding="0.5rem",
             font_size="1.5rem",
