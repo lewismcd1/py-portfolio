@@ -1,3 +1,27 @@
+/* Drifting dots behind the page. The layer stays still while the page scrolls and
+   only moves with transform, so the browser never has to redraw it. */
+.dots {
+  position: fixed;
+  inset: -40px 0 0 -40px;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(128, 128, 128, 0.3) 1px, transparent 1px);
+  background-size: 25px 25px;
+}
+
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .dots {
+    animation: dots 4s linear infinite alternate;
+    will-change: transform;
+  }
+}
+
+@keyframes dots {
+  to {
+    transform: translate3d(40px, 40px, 0);
+  }
+}
+
 /* Full-screen sections */
 .page-section {
   box-sizing: border-box;
@@ -8,7 +32,7 @@
   width: 100%;
   min-height: 100vh;
   min-height: 100svh;
-  padding: 4.5rem 1.75rem;
+  padding: 4.5rem 1rem;
 }
 
 /* Three cards wide at most, which keeps content clear of the side nav */
@@ -31,15 +55,15 @@
   min-height: calc(100svh - 50px);
 }
 
-/* Side nav: dots on small screens, dots and labels on wide ones */
+/* Side nav: hidden on phones, dots on tablets, dots and labels on wide screens */
 .side-nav {
+  display: none;
   --nav-green: #15803d;
   --nav-idle: rgba(0, 0, 0, 0.6);
   position: fixed;
   top: 50%;
   left: 0;
   z-index: 1001;
-  display: flex;
   flex-direction: column;
   transform: translateY(-50%);
   font-family: monospace;
@@ -87,7 +111,7 @@
   box-shadow: 0 0 8px currentColor;
 }
 
-/* Small screens: the label pops out on hover or keyboard focus */
+/* Tablets: the label pops out on hover or keyboard focus */
 .side-nav-label {
   position: absolute;
   left: 1.5rem;
@@ -106,6 +130,16 @@
 @media (hover: hover) {
   .side-nav a:hover .side-nav-label {
     opacity: 1;
+  }
+}
+
+@media (min-width: 768px) {
+  .page-section {
+    padding: 4.5rem 1.75rem;
+  }
+
+  .side-nav {
+    display: flex;
   }
 }
 
@@ -130,21 +164,6 @@
 @media (prefers-reduced-motion: no-preference) {
   html {
     scroll-behavior: smooth;
-  }
-}
-
-/* Settle on a section after scrolling, only where a section fits the screen */
-@media (min-width: 1024px) and (min-height: 760px) and (prefers-reduced-motion: no-preference) {
-  html {
-    scroll-snap-type: y proximity;
-  }
-
-  .page-section {
-    scroll-snap-align: start;
-  }
-
-  #home {
-    scroll-margin-top: calc(50px + 0.5rem);
   }
 }
 

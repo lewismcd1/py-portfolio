@@ -3,14 +3,15 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"build": "cf build",
+		"export": "cd .. && .venv/bin/reflex export --frontend-only --no-zip && cd cloudflare && node trim-css.mjs ../.web/build/client",
 		"dev": "cf dev",
-		"deploy": "cf deploy",
-		"check": "tsc --noEmit"
+		"check": "tsc --noEmit",
+		"release": "npm run export && npm run check && cf deploy"
 	},
 	"devDependencies": {
 		"@cloudflare/vite-plugin": "^2.2.3",
 		"cf": "^1.4.0",
+		"purgecss": "^9.1.0",
 		"typescript": "^7.1.2",
 		"vite": "^8.4.6"
 	},

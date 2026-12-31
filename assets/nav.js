@@ -1,30 +1,20 @@
 // Side nav: scrolls to a section on click, and highlights the link for the
 // section in the middle of the screen.
 (() => {
-  let queued = false;
-
-  const update = () => {
-    queued = false;
-    const middle = window.innerHeight / 2;
-    let current = null;
-    document.querySelectorAll(".page-section").forEach((section) => {
-      if (section.getBoundingClientRect().top <= middle) current = section.id;
-    });
+  const highlight = (id) => {
     document.querySelectorAll(".side-nav a").forEach((link) => {
-      if (link.hash === `#${current}`) {
-        link.setAttribute("aria-current", "true");
-      } else {
-        link.removeAttribute("aria-current");
-      }
+      if (link.hash === `#${id}`) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
     });
   };
 
-  const queue = () => {
-    if (!queued) {
-      queued = true;
-      requestAnimationFrame(update);
-    }
-  };
+  // The browser reports when a section crosses the middle of the screen, so
+  // nothing has to run on every scroll frame.
+  const observer = new IntersectionObserver(
+    (entries) => entries.forEach((entry) => entry.isIntersecting && highlight(entry.target.id)),
+    { rootMargin: "-50% 0px -50% 0px" },
+  );
+  document.querySelectorAll(".page-section").forEach((section) => observer.observe(section));
 
   // Scroll directly rather than through the page router, which would treat the
   // click as a navigation and reset the contact form.
@@ -45,9 +35,4 @@
     },
     true,
   );
-
-  window.addEventListener("scroll", queue, { passive: true });
-  window.addEventListener("resize", queue);
-  window.addEventListener("load", queue);
-  queue();
 })();

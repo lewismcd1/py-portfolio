@@ -20,16 +20,6 @@ hover_animation: dict = {
     },
 }
 
-dots: dict = {
-   "@keyframes dots": {
-       "0%": {"background_position":"0 0"},
-       "100%": {"background_position": "40px 40px"},
-   },
-   "animation": "dots 4s linear infinite alternate-reverse both",
-    "background": "radial-gradient(circle, rgba(128,128,128,0.3) 1px, transparent 1px)",
-    "background_size": "25px 25px",
-}
-
 wave: dict = {
    "@keyframes wave": {
        "0%": {"transform":"rotate(45deg)"},
@@ -61,7 +51,6 @@ css: dict = {
             "0rem 8rem", 
             "0rem 8rem",
             ],
-        "transition": "all 550ms ease",
     },
     "main":{
         "property": {
@@ -615,6 +604,7 @@ def landing() -> rx.Component:
     main: object = Main().build()
     footer: object = Footer().build()
     return rx.vstack(
+        rx.el.div(class_name="dots", custom_attrs={"aria-hidden": "true"}),
         # Components
         side_nav(),
         header,
@@ -623,7 +613,6 @@ def landing() -> rx.Component:
         rx.script(src="/nav.js"),
         rx.script(src="/contact.js"),
         spacing="0",
-        style=dots,
     )
 
-app = rx.App(style=css.get("app"), stylesheets=["/styles.css"], html_lang="en", enable_state=False)
+app = rx.App(style=css.get("app"), stylesheets=["/styles.css"], html_lang="en", enable_state=False, toaster=None)
