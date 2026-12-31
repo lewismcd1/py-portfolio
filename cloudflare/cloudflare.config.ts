@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, triggers } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
@@ -7,6 +7,7 @@ export default defineConfig({
 		compatibilityDate: "2026-12-30",
 		entrypoint,
 		workersDev: true,
+		triggers: [triggers.fetch({ pattern: "lewismcdonald.site/*", zone: "lewismcdonald.site" })],
 		assets: { notFoundHandling: "404-page" },
 		observability: { enabled: true },
 		env: {
