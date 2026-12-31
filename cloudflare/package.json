@@ -5,8 +5,8 @@
 	"scripts": {
 		"export": "cd .. && .venv/bin/reflex export --frontend-only --no-zip && cd cloudflare && node trim-css.mjs ../.web/build/client",
 		"dev": "cf dev",
-		"check": "tsc --noEmit",
-		"release": "npm run export && npm run check && cf deploy"
+		"check": "cf build && tsc --noEmit",
+		"release": "npm run export && npm run check && cf deploy --prebuilt"
 	},
 	"devDependencies": {
 		"@cloudflare/vite-plugin": "^2.2.3",
