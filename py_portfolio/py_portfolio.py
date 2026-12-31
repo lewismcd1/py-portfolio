@@ -1,128 +1,14 @@
-import asyncio
-import logging
-import os
-import re
-import smtplib
-import ssl
-import time
-from collections import deque
 from datetime import date
-from email.message import EmailMessage
 
-import certifi
 import reflex as rx
-from dotenv import load_dotenv
 from reflex.style import resolved_color_mode, set_color_mode
 
-load_dotenv()
-
-logger = logging.getLogger(__name__)
-
-# Contact form limits, enforced on the server as well as in the browser.
+# The site is exported as static files and has no Python backend when live.
+# The contact form posts to the Worker in cloudflare/src/index.ts, which checks
+# these limits again.
 MAX_NAME = 100
 MAX_EMAIL = 254
-MIN_MESSAGE = 10
 MAX_MESSAGE = 5000
-SEND_COOLDOWN = 60  # seconds between messages from one browser session
-MAX_SENDS_PER_HOUR = 20  # across all visitors, to protect the inbox
-
-EMAIL_PATTERN = re.compile(r"[^@\s<>()\[\],;:\\\"]+@[^@\s<>()\[\],;:\\\"]+\.[A-Za-z0-9-]{2,}")
-
-_recent_sends: deque = deque()
-
-
-def claim_send_slot() -> bool:
-    """Count a send towards the hourly limit; False if the limit is reached."""
-    now = time.time()
-    while _recent_sends and now - _recent_sends[0] > 3600:
-        _recent_sends.popleft()
-    if len(_recent_sends) >= MAX_SENDS_PER_HOUR:
-        return False
-    _recent_sends.append(now)
-    return True
-
-
-def send_contact_email(name: str, email: str, message: str) -> None:
-    """Send a contact form message using Gmail SMTP. Raises if it can't be sent."""
-    sender = os.environ["GMAIL_ADDRESS"]
-    msg = EmailMessage()
-    msg["From"] = sender
-    msg["To"] = os.environ["RECEIVER_EMAIL"]
-    msg["Reply-To"] = email
-    msg["Subject"] = f"New Contact Form Submission from {name}"
-    # Plain text, so visitors can't put links or markup into the email.
-    msg.set_content(f"Name: {name}\nEmail: {email}\n\n{message}\n")
-
-    with smtplib.SMTP("smtp.gmail.com", 587, timeout=15) as server:
-        # The default context checks Gmail's certificate before the password is sent.
-        server.starttls(context=ssl.create_default_context(cafile=certifi.where()))
-        server.login(sender, os.environ["GMAIL_APP_PASSWORD"])
-        server.send_message(msg)
-
-
-class State(rx.State):
-    status: str = ""
-    sent: bool = False
-    sending: bool = False
-    _last_sent: float = 0.0
-
-    @rx.event
-    def on_mount(self):
-        self.status = ""
-        self.sent = False
-        self.sending = False
-
-    @rx.event
-    async def handle_submit(self, form_data: dict):
-        """Validate the contact form and send it."""
-        # Collapse whitespace so a name can't add extra email headers.
-        name = " ".join(str(form_data.get("name", "")).split())
-        email = str(form_data.get("email", "")).strip()
-        message = str(form_data.get("message", "")).strip()
-
-        # Hidden field: people never see it, but bots tend to fill it in.
-        if form_data.get("website"):
-            self.sent = True
-            return
-
-        if not name or not email or not message:
-            self.status = "All fields are required!"
-            return
-        if len(name) > MAX_NAME or len(email) > MAX_EMAIL or len(message) > MAX_MESSAGE:
-            self.status = "Your message is too long! Please shorten it."
-            return
-        if not EMAIL_PATTERN.fullmatch(email):
-            self.status = "Please enter a valid email address!"
-            return
-        if len(message) < MIN_MESSAGE:
-            self.status = "Your message is too short! Please provide more details."
-            return
-        if time.time() - self._last_sent < SEND_COOLDOWN:
-            self.status = "Please wait a minute before sending another message."
-            return
-        if not all(os.getenv(k) for k in ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "RECEIVER_EMAIL")):
-            logger.error("Contact form: email settings are missing")
-            self.status = "Sorry, the contact form is unavailable. Please reach me on LinkedIn."
-            return
-        if not claim_send_slot():
-            self.status = "Too many messages right now. Please try again later."
-            return
-
-        self.status = ""
-        self.sending = True
-        yield
-        try:
-            # In a thread, so a slow mail server doesn't freeze the site for others.
-            await asyncio.to_thread(send_contact_email, name, email, message)
-            self._last_sent = time.time()
-            self.sent = True
-        except Exception:
-            # Details go to the server log, not to the visitor.
-            logger.exception("Contact form: sending failed")
-            self.status = "Sorry, your message couldn't be sent. Please try again later."
-        finally:
-            self.sending = False
-
 
 # Terminal green, darkened in light mode so it is readable on white
 GREEN = rx.color_mode_cond(light="#15803d", dark="rgba(0, 255, 0, 0.8)")
@@ -240,7 +126,7 @@ def scroll_to_top_component() -> rx.Component:
     return rx.box(
         rx.button(
             "↑", 
-            on_click=rx.call_script("window.scrollTo({top: 0, behavior: 'smooth'})"),
+            class_name="to-top",  # handled in assets/nav.js
             custom_attrs={"aria-label": "Scroll to top"},
             position="fixed",
             bottom="4rem",  # clears the "Built with Reflex" badge
@@ -463,7 +349,7 @@ class Main:
         def field(label: str, control: rx.Component) -> rx.Component:
             return rx.el.label(rx.text(label, size="2", margin_bottom="0.25rem"), control, width="100%")
 
-        form = rx.form(
+        form = rx.el.form(
             rx.vstack(
                 field("Name", rx.input(name="name", required=True, max_length=MAX_NAME, auto_complete="name", width="100%")),
                 field("Email", rx.input(name="email", type="email", required=True, max_length=MAX_EMAIL, auto_complete="email", width="100%")),
@@ -474,12 +360,14 @@ class Main:
                     custom_attrs={"aria-hidden": "true"},
                     style={"display": "none"},
                 ),
-                rx.button("Send", type="submit", loading=State.sending, color_scheme="blue", width="100%"),
-                rx.text(State.status, color_scheme="red", role="alert", min_height="1.5rem"),
+                rx.button("Send", type="submit", color_scheme="blue", width="100%"),
+                rx.text(id="contact-error", color_scheme="red", role="alert", min_height="1.5rem"),
                 spacing="3",
                 width="100%",
             ),
-            on_submit=State.handle_submit,
+            id="contact-form",  # handled in assets/contact.js
+            action="/api/contact",
+            method="post",
             width="100%",
         )
         return rx.vstack(
@@ -491,11 +379,8 @@ class Main:
                 font_family="monospace",
                 color=GREEN,
             ),
-            rx.cond(
-                State.sent,
-                rx.text("Thanks! Your message has been sent.", color_scheme="green", role="status"),
-                form,
-            ),
+            form,
+            rx.text(id="contact-sent", color_scheme="green", role="status"),
             align_items="center",
             width="100%",
             max_width="480px",
@@ -722,7 +607,6 @@ class Footer:
 
 @rx.page(
     route="/",
-    on_load=State.on_mount,
     title="Lewis McDonald | Lead Security Engineer",
     description="Lewis McDonald is a Lead Security Engineer who owns a security engineering programme, with a background in AWS and Azure cloud security and automation.",
 )
@@ -737,8 +621,9 @@ def landing() -> rx.Component:
         main,
         footer,
         rx.script(src="/nav.js"),
+        rx.script(src="/contact.js"),
         spacing="0",
         style=dots,
     )
 
-app = rx.App(style=css.get("app"), stylesheets=["/styles.css"], html_lang="en")
+app = rx.App(style=css.get("app"), stylesheets=["/styles.css"], html_lang="en", enable_state=False)

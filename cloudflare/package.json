@@ -1,0 +1,20 @@
+{
+	"name": "py-portfolio-cloudflare",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "cf build",
+		"dev": "cf dev",
+		"deploy": "cf deploy",
+		"check": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"@cloudflare/vite-plugin": "^2.2.3",
+		"cf": "^1.4.0",
+		"typescript": "^7.1.2",
+		"vite": "^8.4.6"
+	},
+	"overrides": {
+		"ws": "^8.23.4"
+	}
+}

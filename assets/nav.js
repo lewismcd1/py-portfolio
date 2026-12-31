@@ -31,6 +31,10 @@
   document.addEventListener(
     "click",
     (event) => {
+      if (event.target.closest?.(".to-top")) {
+        window.scrollTo({ top: 0 });
+        return;
+      }
       const link = event.target.closest?.(".side-nav a");
       if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
       const section = document.getElementById(link.hash.slice(1));
